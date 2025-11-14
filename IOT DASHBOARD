@@ -1,0 +1,230 @@
+// Main.java
+// Java 11+ with JavaFX 11+ required. See run instructions below.
+
+import javafx.animation.KeyFrame;
+import javafx.animation.Timeline;
+import javafx.application.Application;
+import javafx.collections.FXCollections;
+import javafx.collections.ObservableList;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.Scene;
+import javafx.scene.chart.LineChart;
+import javafx.scene.chart.NumberAxis;
+import javafx.scene.chart.XYChart;
+import javafx.scene.control.*;
+import javafx.scene.layout.*;
+import javafx.stage.Stage;
+import javafx.util.Duration;
+
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Random;
+
+public class Main extends Application {
+
+    private final Random random = new Random();
+    private final DateTimeFormatter timeFmt = DateTimeFormatter.ofPattern("HH:mm:ss");
+
+    // UI elements we need to update
+    private XYChart.Series<Number, Number> tempSeries;
+    private int timeCounter = 0;
+    private ProgressBar humidityBar;
+    private Label humidityLabel;
+    private ObservableList<String> logItems;
+
+    // Simulated device states
+    private boolean lightOn = false;
+    private boolean doorLocked = true;
+    private double thermostatTemp = 22.0; // Celsius
+
+    @Override
+    public void start(Stage primaryStage) {
+        primaryStage.setTitle("Smart Home IoT Dashboard (JavaFX)");
+
+        BorderPane root = new BorderPane();
+        root.setPadding(new Insets(12));
+
+        // --- Top: Header ---
+        Label header = new Label("Smart Home IoT Dashboard");
+        header.setStyle("-fx-font-size: 20px; -fx-font-weight: bold;");
+        HBox topBox = new HBox(header);
+        topBox.setAlignment(Pos.CENTER);
+        topBox.setPadding(new Insets(6));
+        root.setTop(topBox);
+
+        // --- Left: Controls for devices ---
+        VBox left = new VBox(12);
+        left.setPadding(new Insets(6));
+        left.setPrefWidth(300);
+
+        // Light control
+        ToggleButton lightToggle = new ToggleButton("Light: OFF");
+        lightToggle.setPrefWidth(260);
+        lightToggle.setOnAction(e -> {
+            lightOn = lightToggle.isSelected();
+            lightToggle.setText("Light: " + (lightOn ? "ON" : "OFF"));
+            log("Light turned " + (lightOn ? "ON" : "OFF"));
+        });
+
+        // Door lock control
+        Button lockBtn = new Button("Unlock Door");
+        lockBtn.setPrefWidth(260);
+        lockBtn.setOnAction(e -> {
+            doorLocked = !doorLocked;
+            lockBtn.setText(doorLocked ? "Unlock Door" : "Lock Door");
+            log("Door " + (doorLocked ? "locked" : "unlocked"));
+        });
+
+        // Thermostat control
+        Label thLabel = new Label(String.format("Thermostat: %.1f°C", thermostatTemp));
+        Slider thSlider = new Slider(16, 30, thermostatTemp);
+        thSlider.setShowTickLabels(true);
+        thSlider.setShowTickMarks(true);
+        thSlider.setMajorTickUnit(2);
+        thSlider.setMinorTickCount(1);
+        thSlider.setBlockIncrement(0.5);
+        thSlider.setPrefWidth(260);
+        thSlider.valueProperty().addListener((obs, oldV, newV) -> {
+            thermostatTemp = Math.round(newV.doubleValue() * 10.0) / 10.0;
+            thLabel.setText(String.format("Thermostat: %.1f°C", thermostatTemp));
+        });
+        Button applyTempBtn = new Button("Apply Temp");
+        applyTempBtn.setOnAction(e -> log("Thermostat set to " + String.format("%.1f°C", thermostatTemp)));
+
+        // Add controls
+        left.getChildren().addAll(new Label("Devices"), lightToggle, lockBtn,
+                new Separator(), new Label("Thermostat"), thLabel, thSlider, applyTempBtn);
+
+        // --- Center: Charts / Stats ---
+        VBox center = new VBox(10);
+        center.setPadding(new Insets(6));
+
+        // Temperature line chart
+        NumberAxis xAxis = new NumberAxis();
+        NumberAxis yAxis = new NumberAxis();
+        xAxis.setLabel("Time (s)");
+        yAxis.setLabel("Temperature (°C)");
+        LineChart<Number, Number> tempChart = new LineChart<>(xAxis, yAxis);
+        tempChart.setTitle("Temperature (Living Room)");
+        tempChart.setAnimated(false);
+        tempChart.setLegendVisible(false);
+        tempSeries = new XYChart.Series<>();
+        tempChart.getData().add(tempSeries);
+        tempChart.setPrefHeight(280);
+
+        // Humidity progress bar
+        HBox humidityBox = new HBox(8);
+        humidityBox.setAlignment(Pos.CENTER_LEFT);
+        humidityBar = new ProgressBar(0);
+        humidityBar.setPrefWidth(240);
+        humidityLabel = new Label("Humidity: -- %");
+        humidityBox.getChildren().addAll(new Label("Humidity:"), humidityBar, humidityLabel);
+
+        center.getChildren().addAll(tempChart, humidityBox);
+
+        // --- Right: Logs / status ---
+        VBox right = new VBox(8);
+        right.setPadding(new Insets(6));
+        right.setPrefWidth(300);
+
+        logItems = FXCollections.observableArrayList();
+        ListView<String> logList = new ListView<>(logItems);
+        logList.setPrefHeight(300);
+
+        Button clearLogBtn = new Button("Clear Logs");
+        clearLogBtn.setOnAction(e -> logItems.clear());
+
+        right.getChildren().addAll(new Label("Event Log"), logList, clearLogBtn);
+
+        // Layout placement
+        root.setLeft(left);
+        root.setCenter(center);
+        root.setRight(right);
+
+        // --- Bottom: status bar ---
+        HBox bottom = new HBox();
+        bottom.setPadding(new Insets(6));
+        bottom.setAlignment(Pos.CENTER_LEFT);
+        Label status = new Label("Status: Connected (simulated)");
+        bottom.getChildren().add(status);
+        root.setBottom(bottom);
+
+        Scene scene = new Scene(root, 1000, 600);
+        primaryStage.setScene(scene);
+        primaryStage.show();
+
+        // Start simulation of sensor data
+        startSimulation();
+        log("Dashboard started");
+    }
+
+    private void startSimulation() {
+        // Every second, push new simulated sensor data
+        Timeline timeline = new Timeline(new KeyFrame(Duration.seconds(1), e -> {
+            simulateSensorUpdate();
+        }));
+        timeline.setCycleCount(Timeline.INDEFINITE);
+        timeline.play();
+    }
+
+    private void simulateSensorUpdate() {
+        // Simulate temperature around the thermostat setting with random noise
+        double tempNoise = (random.nextDouble() - 0.5) * 1.6; // ±0.8°C
+        double temp = thermostatTemp + tempNoise;
+        temp = Math.round(temp * 10.0) / 10.0;
+
+        // Update chart series (keep only last 60 points)
+        timeCounter++;
+        tempSeries.getData().add(new XYChart.Data<>(timeCounter, temp));
+        if (tempSeries.getData().size() > 60) {
+            tempSeries.getData().remove(0);
+        }
+
+        // Simulate humidity (random between 30 and 70)
+        double humidity = 30 + random.nextDouble() * 40;
+        humidity = Math.round(humidity * 10.0) / 10.0;
+        humidityBar.setProgress(humidity / 100.0);
+        humidityLabel.setText(String.format("%.1f %%", humidity));
+
+        // Occasionally generate a small event
+        if (random.nextDouble() < 0.12) {
+            String event = generateRandomEvent();
+            log(event);
+        }
+    }
+
+    private String generateRandomEvent() {
+        int r = random.nextInt(4);
+        switch (r) {
+            case 0:
+                lightOn = !lightOn;
+                return timestamp() + " - Light turned " + (lightOn ? "ON" : "OFF");
+            case 1:
+                doorLocked = !doorLocked;
+                return timestamp() + " - Door " + (doorLocked ? "locked" : "unlocked");
+            case 2:
+                thermostatTemp += (random.nextDouble() - 0.5) * 0.6;
+                thermostatTemp = Math.round(thermostatTemp * 10.0) / 10.0;
+                return timestamp() + " - Thermostat adjusted to " + thermostatTemp + "°C (auto)";
+            default:
+                return timestamp() + " - Motion detected in living room (simulated)";
+        }
+    }
+
+    private void log(String message) {
+        String entry = timestamp() + " - " + message;
+        // show newest on top
+        logItems.add(0, entry);
+        // limit log size
+        if (logItems.size() > 200) logItems.remove(logItems.size() - 1);
+    }
+
+    private String timestamp() {
+        return LocalTime.now().format(timeFmt);
+    }
+
+    public static void main(String[] args) {
+        launch(args);
+    }
+}
